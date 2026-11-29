@@ -1046,30 +1046,66 @@ function launchChat(ai) {
   }
   function micFail(msg) { noAuto = true; setListenUI(false); bad(msg); }
 
-  function listen() {
-    if (listening || recording || busy) return;
+   function listen() {
+    if (listening || recording || busy || speaking) return;
     if (useRecorder) recListen(); else webListen();
   }
 
   // Method 1: the browser's own speech recognition
+  // Listens until you stay silent for 2 seconds, then sends the full answer once.
+  var recSession = 0;
   function webListen() {
+    if (rec) { try { rec.abort(); } catch (e) {} rec = null; }
     var r;
     try { r = new SR(); } catch (e) { useRecorder = true; recListen(); return; }
     rec = r;
-    r.lang = VOICE_LANG; r.interimResults = false; r.maxAlternatives = 1;
+    var mySession = ++recSession;
+    var finalText = '', interim = '', sent = false, silenceTimer = null, hardTimer = null;
+    r.lang = VOICE_LANG; r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
+    listening = true;   // block a second listener straight away
+
+    function clearTimers() { clearTimeout(silenceTimer); clearTimeout(hardTimer); }
+    function deliver() {
+      if (sent) return;
+      sent = true; clearTimers();
+      var text = (finalText + ' ' + interim).replace(/\s+/g, ' ').trim();
+      try { r.stop(); } catch (e) {}
+      setListenUI(false);
+      if (mySession !== recSession) return;
+      if (text) onVoice(text);
+      else { noAuto = true; note('I did not hear anything. Tap the mic and speak again.'); }
+    }
+
     r.onstart = function () { setListenUI(true); };
-    r.onresult = function (e) { onVoice(e.results[0][0].transcript.trim()); };
+    r.onresult = function (e) {
+      finalText = ''; interim = '';
+      for (var i = 0; i < e.results.length; i++) {
+        if (e.results[i].isFinal) finalText += e.results[i][0].transcript + ' ';
+        else interim += e.results[i][0].transcript;
+      }
+      clearTimeout(silenceTimer);
+      silenceTimer = setTimeout(deliver, 2000);   // 2 seconds of silence = finished
+    };
     r.onerror = function (e) {
       var c = e.error;
-      if (c === 'aborted') return;
-      if (c === 'no-speech') { noAuto = true; note('I did not hear anything. Tap the mic and speak again.'); return; }
-      // Speech service not usable here: switch to the recorder method
+      if (c === 'aborted') { sent = true; clearTimers(); return; }
+      if (c === 'no-speech') {
+        sent = true; clearTimers(); setListenUI(false);
+        noAuto = true; note('I did not hear anything. Tap the mic and speak again.');
+        return;
+      }
+      sent = true; clearTimers();
       useRecorder = true; setListenUI(false);
       note('The browser voice service did not work (' + c + '). Switching to another method...');
       setTimeout(recListen, 250);
     };
-    r.onend = function () { if (!recording) setListenUI(false); };
-    try { r.start(); } catch (e) {}
+    r.onend = function () {
+      clearTimers();
+      if (!sent) deliver();
+      else if (mySession === recSession) setListenUI(false);
+    };
+    hardTimer = setTimeout(deliver, 20000);   // never listen longer than 20 seconds
+    try { r.start(); } catch (e) { sent = true; clearTimers(); setListenUI(false); }
   }
 
   // Method 2: record the voice and let Gemini convert it to text (works in any browser with a microphone)
@@ -1173,8 +1209,19 @@ function launchChat(ai) {
 }
 
   // Spoken answer: tap a matching button, otherwise treat it as typed text
+  // "two two five" -> "225"
+  function spokenDigits(t) {
+    var map = { zero:0, oh:0, o:0, one:1, two:2, to:2, too:2, three:3, four:4, for:4, five:5, six:6, seven:7, eight:8, nine:9 };
+    var s = t.toLowerCase().replace(/[.,!?-]/g, ' ').split(/\s+/).map(function (w) {
+      return map.hasOwnProperty(w) ? String(map[w]) : w;
+    }).join(' ');
+    while (/(\d)\s+(\d)/.test(s)) s = s.replace(/(\d)\s+(\d)/g, '$1$2');
+    return s.trim();
+  }
+
   function onVoice(t) {
     noAuto = false;
+    if (cur && ['phone', 'ssn', 'ein', 'zip'].indexOf(cur.type) > -1) t = spokenDigits(t);
     var q = t.toLowerCase().replace(/[.,!?]/g, '').trim();
     var bs = [].slice.call(quick.querySelectorAll('button'));
     if (bs.length) {
