@@ -112,7 +112,7 @@ function phoneError(country, digits) {
   if (!country || !DIAL[country]) return 'Select the country code';
   if (!digits) return 'Enter the contact number';
   if (country === 'India' && !/^[1-9]\d{9}$/.test(digits)) return 'Enter a 10-digit Indian number (without 0 or +91)';
-  if ((country === 'United States' || country === 'Canada') && !/^[2-9]\d{9}$/.test(digits)) return 'Enter a 10-digit number that does not start with 0 or 1, like 2025550123';';
+  if ((country === 'United States' || country === 'Canada') && !/^[2-9]\d{9}$/.test(digits)) return 'Enter a 10-digit number that does not start with 0 or 1, like 2025550123';
   if (!/^\d{6,14}$/.test(digits)) return 'Enter 6 to 14 digits, without the country code';
   return '';
 }
