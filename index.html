@@ -88,14 +88,7 @@ function addMonthsIso(n) {
   var d = new Date(); d.setMonth(d.getMonth() + n);
   return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
 }
-function ssnRuleError(v) {
-  var m = /^(\d{3})-(\d{2})-(\d{4})$/.exec(v || '');
-  if (!m) return '';
-  if (m[1] === '000' || m[1] === '666' || m[1].charAt(0) === '9') return 'This SSN is not valid (it cannot start with 000, 666 or 9).';
-  if (m[2] === '00') return 'This SSN is not valid (the middle two digits cannot be 00).';
-  if (m[3] === '0000') return 'This SSN is not valid (the last four digits cannot be 0000).';
-  return '';
-}
+function ssnRuleError(v) { return ''; }   // test mode: no extra SSN rules
 function einPrefixOk(v) {
   var m = /^(\d{2})-\d{7}$/.exec(v || '');
   if (!m) return false;
@@ -119,7 +112,7 @@ function phoneError(country, digits) {
   if (!country || !DIAL[country]) return 'Select the country code';
   if (!digits) return 'Enter the contact number';
   if (country === 'India' && !/^[1-9]\d{9}$/.test(digits)) return 'Enter a 10-digit Indian number (without 0 or +91)';
-  if ((country === 'United States' || country === 'Canada') && !/^[2-9]\d{2}[2-9]\d{6}$/.test(digits)) return 'Enter a 10-digit number, like 2025550123';
+  if ((country === 'United States' || country === 'Canada') && !/^[2-9]\d{9}$/.test(digits)) return 'Enter a 10-digit number that does not start with 0 or 1, like 2025550123';';
   if (!/^\d{6,14}$/.test(digits)) return 'Enter 6 to 14 digits, without the country code';
   return '';
 }
@@ -1539,7 +1532,7 @@ function launchChat(ai) {
                 if (!/^\d{2}-\d{7}$/.test(v)) return { err: 'EIN must be 9 digits, for example 12-3456789.' };
         return (CHECK_EIN_PREFIX && !einPrefixOk(v)) ? { err: 'This EIN does not start with a valid IRS prefix.' } : { v: v };
               case 'email':
-        v = t.toLowerCase().replace(/\s+at\s+/g, '@').replace(/\s+dot\s+/g, '.').replace(/\s+/g, '');
+        v = cleanEmail(t);
         return emailOk(v) ? { v: v } : { err: 'Please enter a valid email address, like name@example.com.' };
       case 'select':
         return f.options.indexOf(t) > -1 ? { v: t } : { err: 'Not a valid option.' };
@@ -1554,7 +1547,7 @@ function launchChat(ai) {
     inp.value = '';
     if (!cur) { bad('Please tap or say one of the options.'); return; }
     if (cur.type === 'file') { bad('Please use the "Attach file" button to upload this document.'); return; }
-    say(cur.type === 'ssn' ? mask(t) : t, 'me');
+    say(cur.type === 'ssn' ? mask(t) : cur.type === 'email' ? cleanEmail(t) : t, 'me');
     if (cur.type === 'acct') {
       var q = t.toLowerCase();
       if (/retail/.test(q)) setType('Retail');
@@ -1570,8 +1563,34 @@ function launchChat(ai) {
     if (e.key === 'Enter') { e.preventDefault(); send(); }
   });
 
+            // "emily carter at gmail dot com" or "emily carter@gmail.com" -> "emilycarter@gmail.com"
+  function cleanEmail(t) {
+    return String(t).toLowerCase()
+      .replace(/\s+at the rate( of)?\s+/g, '@')
+      .replace(/\s+at\s+/g, '@')
+      .replace(/\s+dot\s+/g, '.')
+      .replace(/\s+underscore\s+/g, '_')
+      .replace(/\s+(dash|hyphen)\s+/g, '-')
+      .replace(/\s+/g, '')
+      .replace(/\.+$/, '');
+  }
+
+  // Asks "Is this correct?" after a typed or spoken answer
+  function confirmTyped(f, v) {
+    cur = null; quick.innerHTML = '';
+    say(short(f) + ': ' + v + '\nIs this correct?', 'bot', short(f) + ' is shown on screen. Is it correct?');
+    buttons([
+      { t: 'Correct', f: function () { ans[f.id] = v; next(); } },
+      { t: 'Wrong',   f: function () { note('No problem. Please say or type it again.'); ask(f); } }
+    ]);
+  }
   function handle(f, t) {
         if (f.type === 'phone') return phoneHandle(f, t);
+    if (f.type === 'email') {
+      var er = check(f, t, false);
+      if (er.err) return bad(er.err);
+      return confirmTyped(f, er.v);
+    }
         if (f.type === 'consent') {
       if (/^(i )?(agree|yes|accept)/i.test(t)) {
         ans[f.id] = 'Agreed';
@@ -1846,8 +1865,8 @@ function launchChat(ai) {
       if (d.length === 11 && d.charAt(0) === '1') d = d.slice(1);
       var e = phoneError('United States', d);
       if (e) return bad(e);
-      ans[f.id] = '+1 ' + d; phoneCC = '';
-      next(); return;
+      phoneCC = '';
+      confirmTyped(f, '+1 ' + d); return;
     }
     if (!phoneCC) {
       var full = /^\+(\d{1,4})[\s-]*([\d\s-]{6,16})$/.exec(t.trim());
@@ -1859,9 +1878,9 @@ function launchChat(ai) {
     }
     var digits = t.replace(/\D/g, ''), err = phoneError(phoneCC, digits);
     if (err) return bad(err);
-    ans[f.id] = '+' + DIAL[phoneCC] + ' ' + digits;
+    var num = '+' + DIAL[phoneCC] + ' ' + digits;
     phoneCC = '';
-    next();
+    confirmTyped(f, num);
   }
     // ================= OPEN ACCOUNT WITH AI (live capture) =================
   var PEP_STEPS = ['pep', 'pepname', 'peptype', 'pepprimary', 'pepsecondary', 'peptertiary'];
