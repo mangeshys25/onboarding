@@ -1336,6 +1336,8 @@ function launchChat(ai) {
       if (f.type === 'file') continue;
       if (!vis(f)) { delete ans[f.id]; continue; }
       if (f.id in ans) continue;
+            if (f.id === 'addr1' && !manual.addr1 && !addrOk() && extracted && !manual.addrNoted) { manual.addrNoted = true; note(addrMissingNote()); }
+            if (f.id === 'addr1' && !manual.addr1 && !addrOk() && extracted && !manual.addrNoted) { manual.addrNoted = true; note(addrMissingNote()); }
       if (f.id === 'addr1' && !manual.addr1 && addrOk()) { confirmAddress(); return; }
       var c = cand[f.id];
       if (EX.indexOf(f.id) > -1 && ADDR.indexOf(f.id) < 0 && !manual[f.id]) {
@@ -1468,6 +1470,15 @@ function launchChat(ai) {
 
   function addrOk() {
     return cand.addr1 && cand.city && cand.state && /^\d{5}$/.test(cand.zip || '');
+  }
+    function addrMissingNote() {
+    var miss = [];
+    if (!cand.addr1) miss.push('street address');
+    if (!cand.city) miss.push('city');
+    if (!cand.state) miss.push('state');
+    if (!/^\d{5}$/.test(cand.zip || '')) miss.push('5-digit ZIP code');
+    return 'I could not read the ' + miss.join(', ') + ' from your proof of address, so please type the address. ' +
+           'Tip: a clear, full-page bill or statement showing your address works best.';
   }
   function confirmAddress() {
     cur = null; quick.innerHTML = '';
