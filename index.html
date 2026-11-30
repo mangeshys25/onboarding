@@ -1000,24 +1000,47 @@ function launchChat(ai) {
   }
   if (synth) { lady = pickVoice(); synth.onvoiceschanged = function () { lady = pickVoice(); }; }
 
+    var speakToken = 0;   // identifies the newest message
+
+  // Stops Aria immediately
+  function cutSpeech() {
+    speakToken++;
+    if (synth) synth.cancel();
+    speaking = 0;
+    av.classList.remove('talking');
+    if (!listening && !recording) setStat('Online', '');
+  }
+
   function speak(text) {
-  if (!voiceOn || !synth || !text) return;
-  if ($('chatMode').style.display === 'none') return;
-  if (document.hidden) return;
+    if (!voiceOn || !synth || !text) return;
+    if ($('chatMode').style.display === 'none') return;
+    if (document.hidden) return;
     var t = String(text).replace(/,?\s*for example [^.\n]*/gi, '')
       .replace(/\d[\d\s-]{4,}\d/g, 'the number shown on screen')
       .replace(/[\u2022\u25CF]+/g, '').replace(/\n+/g, '. ');
-    var u = new SpeechSynthesisUtterance(t);
-    var v = lady || pickVoice();
-    if (v) { u.voice = v; u.lang = v.lang; } else { u.lang = VOICE_LANG; }
-    u.pitch = 1.05;
-    speaking++;
-    u.onstart = function () { av.classList.add('talking'); setStat('Speaking...', 'speak'); };
-    u.onend = u.onerror = function () {
-      speaking = Math.max(0, speaking - 1);
-      if (!speaking) { av.classList.remove('talking'); setStat('Online', ''); afterSpeech(); }
-    };
-    synth.speak(u);
+
+    var my = ++speakToken;      // this is now the newest message
+    synth.cancel();             // stop whatever Aria is saying
+    speaking = 1;
+
+    setTimeout(function () {    // short pause: browsers need it after cancel()
+      if (my !== speakToken) return;   // an even newer message arrived
+      var u = new SpeechSynthesisUtterance(t);
+      var v = lady || pickVoice();
+      if (v) { u.voice = v; u.lang = v.lang; } else { u.lang = VOICE_LANG; }
+      u.pitch = 1.05;
+      u.onstart = function () {
+        if (my !== speakToken) return;
+        av.classList.add('talking'); setStat('Speaking...', 'speak');
+      };
+      u.onend = u.onerror = function () {
+        if (my !== speakToken) return;   // ignore events of old, cancelled speech
+        speaking = 0;
+        av.classList.remove('talking'); setStat('Online', '');
+        afterSpeech();
+      };
+      synth.speak(u);
+    }, 80);
   }
 
   function canAnswer() {
@@ -1272,6 +1295,7 @@ function launchChat(ai) {
       b.textContent = it.t;
       b.onclick = function () {
         if (busy) return;
+        cutSpeech();
         if (!it.q) { quick.innerHTML = ''; say(it.t, 'me'); }
         it.f();
       };
@@ -1556,6 +1580,7 @@ function launchChat(ai) {
     var t = inp.value.trim();
     if (!t || busy) return;
     inp.value = '';
+    cutSpeech();
     if (!cur) { bad('Please tap or say one of the options.'); return; }
     if (cur.type === 'file') { bad('Please use the "Attach file" button to upload this document.'); return; }
     say(cur.type === 'ssn' ? mask(t) : cur.type === 'email' ? cleanEmail(t) : t, 'me');
