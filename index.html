@@ -204,7 +204,7 @@ var SCHEMA = {
   "Business": [
     {id:"bname",  label:"Registered Business Name",      type:"text"},
         {id:"lei",    label:"Legal Entity Identifier (LEI)", type:"lei"},
-    {id:"ein",    label:"Federal EIN",                   type:"ein"},
+    {id:"ein", label:"Tax ID Number", type:"taxid"},
     {id:"email", label:"Email ID", type:"email"},
     {id:"phone", label:"Business / Office Contact Number", type:"phone", defaultCountry:"United States"},
     {id:"cp575",  label:"IRS CP 575 / 147C Notice",      type:"file"},
@@ -409,6 +409,9 @@ function fieldHtml(f) {
   } else if (f.type === 'lei') {
     html += '<input type="text" id="' + f.id + '" maxlength="20" placeholder="20 letters and digits" autocomplete="off">' +
             '<div class="hint">20 characters: letters A-Z and digits 0-9, no spaces</div>';
+    } else if (f.type === 'taxid') {
+  html += '<input type="text" id="' + f.id + '" maxlength="30" placeholder="Tax ID number" autocomplete="off">' +
+          '<div class="hint">EIN (USA), GSTIN (India), INN-KPP (Russia), UTR (UK), BIN (Bangladesh), Zakat ID (Saudi Arabia) or your country\'s tax ID. Letters and numbers allowed.</div>';
   } else if (f.type === 'ein') {
     html += '<input type="text" id="' + f.id + '" inputmode="numeric" maxlength="10" placeholder="12-3456789" autocomplete="off">' +
             '<div class="hint">9 digits, format 12-3456789</div>';
@@ -581,6 +584,11 @@ typeSel.addEventListener('change', function () {
         el.value = el.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20);
       });
     }
+    if (f.type === 'taxid') {
+  el.addEventListener('input', function () {
+    el.value = el.value.toUpperCase().replace(/[^A-Z0-9\-\/. ]/g, '').slice(0, 30);
+  });
+}
     if (f.type === 'ein') {
       el.addEventListener('input', function (e) { el.value = fmtEIN(el.value, !isDelete(e)); });
     }
@@ -645,8 +653,7 @@ btn.addEventListener('click', async function () {
       else if (f.type === 'expdmy' && !parseDMY(v)) err = 'Enter a valid date as DD-MM-YYYY';
       else if (f.type === 'expdmy' && parseDMY(v) < todayStr()) err = 'This document has expired. The date cannot be in the past';
             else if (f.type === 'lei' && !validLEI(v)) err = /^[A-Z0-9]{20}$/.test(v) ? 'This LEI is not valid (check code does not match). Please re-check it.' : 'LEI must be exactly 20 letters and digits';
-      else if (f.type === 'ein' && !/^\d{2}-\d{7}$/.test(v)) err = 'Enter 9 digits as 12-3456789';
-            else if (f.type === 'ein' && CHECK_EIN_PREFIX && !einPrefixOk(v)) err = 'This EIN does not start with a valid IRS prefix. Please re-check it.';
+     else if (f.type === 'taxid' && !/^[A-Za-z0-9][A-Za-z0-9 \-\/.]{3,29}$/.test(v)) err = 'Enter a valid Tax ID (4 to 30 characters: letters, numbers, spaces, - / .)';
       else if (f.type === 'ssn' && ssnRuleError(v)) err = ssnRuleError(v);
       else if (f.type === 'email' && !emailOk(v)) err = 'Enter a valid email address';
             else if (f.type === 'phone' && phoneError(document.getElementById(f.id + '_cc').value, v.replace(/\D/g, ''))) err = phoneError(document.getElementById(f.id + '_cc').value, v.replace(/\D/g, ''));
@@ -1323,7 +1330,7 @@ function launchChat(ai) {
     expdmy: 'Format DD-MM-YYYY.' + DATE_TIP,
     ssn: '9 digits, for example 123-45-6789',
     lei: '20 letters and digits, no spaces',
-    ein: '9 digits, for example 12-3456789',
+    taxid: 'Your company tax ID (EIN, GSTIN, INN-KPP, UTR, BIN, Zakat ID...), letters and numbers',
     zip: '5-digit ZIP code',
     file: 'Attach a PDF, JPG or PNG, max ' + MAX_MB + ' MB'
   };
@@ -1562,10 +1569,9 @@ function launchChat(ai) {
         return { err: /^[A-Z0-9]{20}$/.test(v)
           ? 'This LEI is not valid (the check code does not match). Please re-check it.'
           : 'LEI must be exactly 20 letters and digits.' };
-      case 'ein':
-        v = fmtEIN(t, false);
-                if (!/^\d{2}-\d{7}$/.test(v)) return { err: 'EIN must be 9 digits, for example 12-3456789.' };
-        return (CHECK_EIN_PREFIX && !einPrefixOk(v)) ? { err: 'This EIN does not start with a valid IRS prefix.' } : { v: v };
+      case 'taxid':
+  v = t.toUpperCase().replace(/\s+/g, ' ').trim();
+  return /^[A-Za-z0-9][A-Za-z0-9 \-\/.]{3,29}$/.test(v) ? { v: v } : { err: 'Please enter a valid Tax ID (4 to 30 letters or numbers).' };
               case 'email':
         v = cleanEmail(t);
         return emailOk(v) ? { v: v } : { err: 'Please enter a valid email address, like name@example.com.' };
